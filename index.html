@@ -429,6 +429,14 @@
     .bar-track { height: 6px; border-radius: 99px; background: var(--border-soft); overflow: hidden; }
     .bar-fill { height: 100%; border-radius: 99px; background: var(--primary); transition: width 0.25s ease; }
 
+    .sync-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--text-muted);
+    }
+    .sync-pill.ok { border-color: var(--accent-green); background: var(--surface-green-soft); color: var(--accent-green); }
+    .sync-pill.loading { border-color: var(--primary); background: var(--surface-active); color: var(--primary); }
+
     .sync-box {
       border: 1px dashed var(--border); border-radius: 10px; padding: 11px 13px;
       background: var(--surface-soft); font-size: 12px; display: flex; flex-direction: column; gap: 8px;
@@ -597,8 +605,11 @@
     <div class="modal">
       <div class="modal-header">
         <div>
-          <h2 id="budget-modal-title">Daftar &amp; Rekap Biaya Wisata Banyuwangi – Baluran</h2>
-          <p>Input biaya mandiri per destinasi (tersimpan otomatis di browser) serta terhubung dengan Google Sheets &amp; Excel.</p>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+            <h2 id="budget-modal-title">Daftar &amp; Rekap Biaya Wisata Banyuwangi – Baluran</h2>
+            <span id="modal-sync-pill" class="sync-pill">Auto-tarik aktif</span>
+          </div>
+          <p>Data ditarik otomatis dari Google Sheet saat halaman dibuka, dan tetap bisa diedit mandiri kapan saja.</p>
         </div>
         <div class="toolbar">
           <a id="link-gsheet-top" href="https://docs.google.com/spreadsheets/d/19ilMqVis3g2RC8r6aXtHOBHGd6NlSqElXoKzUHnfKeU/edit" target="_blank" rel="noopener noreferrer" class="btn btn-green">Buka Google Sheet ↗</a>
@@ -707,15 +718,21 @@
         <!-- Google Sheets Live Sync Integration Panel -->
         <div class="sync-box">
           <div class="sync-row" style="justify-content:space-between">
-            <strong>Integrasi Google Sheets (Tarik &amp; Kirim Data)</strong>
-            <button id="btn-toggle-script" type="button" class="link-btn">Cara aktifkan sinkron 2-arah ▾</button>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">
+              <strong>Integrasi Google Sheets (Auto-Tarik &amp; Kirim)</strong>
+              <label style="display:inline-flex;align-items:center;gap:5px;font-weight:600;color:var(--text);cursor:pointer">
+                <input id="chk-auto-pull" type="checkbox" checked style="accent-color:var(--accent-green);width:14px;height:14px" />
+                Auto-tarik saat halaman dibuka
+              </label>
+            </div>
+            <button id="btn-toggle-script" type="button" class="link-btn">Panduan sinkron 2-arah ▾</button>
           </div>
           <div class="sync-row">
             <label style="flex:1;min-width:220px;display:flex;align-items:center;gap:6px">
               <span style="white-space:nowrap;color:var(--text-muted)">Sheet ID:</span>
               <input id="inp-sheet-id" type="text" class="txt-input" style="flex:1;font-family:monospace;font-size:11.5px" value="19ilMqVis3g2RC8r6aXtHOBHGd6NlSqElXoKzUHnfKeU" />
             </label>
-            <button id="btn-pull-gsheet" type="button" class="btn btn-green">↻ Tarik dari Google Sheet</button>
+            <button id="btn-pull-gsheet" type="button" class="btn btn-green">↻ Tarik Sekarang</button>
           </div>
           <div class="sync-row">
             <label style="flex:1;min-width:220px;display:flex;align-items:center;gap:6px">
@@ -766,22 +783,41 @@
 
     // Budget state (persisted in localStorage)
     let budgetState = loadBudgetState();
+    let syncStatus = { state: "idle", text: "Auto-tarik siap" };
 
     function loadBudgetState() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed.items)) return parsed;
+          if (Array.isArray(parsed.items)) {
+            if (parsed.autoPull === undefined) parsed.autoPull = true;
+            return parsed;
+          }
         }
       } catch {}
       return {
         pax: 2,
         bufferPct: 10,
+        autoPull: true,
         sheetId: MAP_DATA.budgetConfig.spreadsheetId,
         scriptUrl: "",
         items: MAP_DATA.budgetConfig.defaultItems.map(x => ({ ...x })),
       };
+    }
+
+    function setSyncStatus(state, text) {
+      syncStatus = { state, text };
+      const pill = document.getElementById("modal-sync-pill");
+      if (pill) {
+        pill.textContent = text;
+        pill.className = "sync-pill" + (state === "ok" ? " ok" : (state === "loading" ? " loading" : ""));
+      }
+      const sidePill = document.getElementById("side-sync-pill");
+      if (sidePill) {
+        sidePill.textContent = text;
+        sidePill.className = "sync-pill" + (state === "ok" ? " ok" : (state === "loading" ? " loading" : ""));
+      }
     }
 
     function saveBudgetState() {
@@ -1220,20 +1256,21 @@
         card.innerHTML = `
           <div class="bs-top">
             <span class="bs-sub">GRAND TOTAL (+${budgetState.bufferPct}% CADANGAN)</span>
-            <span class="cp-tag cp-tag-green">${tot.pax} org</span>
+            <span id="side-sync-pill" class="sync-pill ${syncStatus.state === 'ok' ? 'ok' : (syncStatus.state === 'loading' ? 'loading' : '')}">${syncStatus.text}</span>
           </div>
           <div class="bs-total">${fmtRp(tot.grand)}</div>
           <div class="bs-meta">
-            <span>Per orang: ${fmtRp(tot.perPax)}</span>
+            <span>Per orang (${tot.pax} org): ${fmtRp(tot.perPax)}</span>
             <span>Lunas: ${fmtRp(tot.paid)}</span>
           </div>
           <div class="bs-actions">
             <button id="side-btn-edit-budget" type="button" class="btn btn-primary" style="justify-content:center">+ Input &amp; Edit Biaya</button>
-            <a href="${getSheetUrl()}" target="_blank" rel="noopener noreferrer" class="btn btn-green" style="justify-content:center">Google Sheet ↗</a>
+            <button id="side-btn-pull-now" type="button" class="btn btn-green" style="justify-content:center">↻ Tarik Sheet</button>
           </div>
         `;
         listEl.appendChild(card);
         card.querySelector("#side-btn-edit-budget").addEventListener("click", openBudgetModal);
+        card.querySelector("#side-btn-pull-now").addEventListener("click", () => pullFromGoogleSheet({ silent: false }));
 
         // Per-destination clickable breakdown
         MAP_DATA.budgetConfig.destinations.forEach((dest, i) => {
@@ -1379,6 +1416,7 @@
       document.getElementById("inp-buffer").value = budgetState.bufferPct;
       document.getElementById("inp-sheet-id").value = budgetState.sheetId || MAP_DATA.budgetConfig.spreadsheetId;
       document.getElementById("inp-script-url").value = budgetState.scriptUrl || "";
+      document.getElementById("chk-auto-pull").checked = budgetState.autoPull !== false;
     }
 
     function renderBudgetModal() {
@@ -1574,52 +1612,108 @@
     }
 
     function parseRpNumber(val) {
-      const cleaned = String(val || "").replace(/[^0-9-]/g, "");
-      return Number(cleaned) || 0;
+      let s = String(val || "").replace(/Rp/gi, "").trim();
+      if (!s) return 0;
+      s = s.replace(/[,.]\d{1,2}$/, "");
+      const digits = s.replace(/[^0-9-]/g, "");
+      return Number(digits) || 0;
     }
 
-    async function pullFromGoogleSheet() {
-      const sid = document.getElementById("inp-sheet-id").value.trim();
-      if (!sid) { showToast("Masukkan Google Sheet ID terlebih dahulu."); return; }
+    function parsePercentOrInt(val, fallback) {
+      const s = String(val || "").replace(",", ".").replace(/[^0-9.]/g, "");
+      const n = parseFloat(s);
+      return Number.isFinite(n) ? n : fallback;
+    }
+
+    async function pullFromGoogleSheet(opts = {}) {
+      const silent = !!opts.silent;
+      const sidEl = document.getElementById("inp-sheet-id");
+      const sid = (sidEl ? sidEl.value.trim() : "") || budgetState.sheetId || MAP_DATA.budgetConfig.spreadsheetId;
+      if (!sid) {
+        if (!silent) showToast("Masukkan Google Sheet ID terlebih dahulu.");
+        return false;
+      }
       budgetState.sheetId = sid;
       saveBudgetState();
-      const csvUrl = `https://docs.google.com/spreadsheets/d/${sid}/gviz/tq?tqx=out:csv&sheet=Rincian_Biaya`;
-      showToast("Menarik data dari Google Sheet...");
+      setSyncStatus("loading", "↻ Menyinkronkan Sheet...");
+      if (!silent) showToast("Menarik data terbaru dari Google Sheet...");
+
+      const bust = Date.now();
+      const csvItemsUrl = `https://docs.google.com/spreadsheets/d/${sid}/gviz/tq?tqx=out:csv&sheet=Rincian_Biaya&_t=${bust}`;
+      const csvMetaUrl = `https://docs.google.com/spreadsheets/d/${sid}/gviz/tq?tqx=out:csv&sheet=Rekap_Biaya&range=A5:B6&_t=${bust}`;
+
       try {
-        const resp = await fetch(csvUrl);
-        if (!resp.ok) throw new Error("HTTP " + resp.status);
-        const text = await resp.text();
+        const [resItems, resMeta] = await Promise.all([
+          fetch(csvItemsUrl, { cache: "no-store" }),
+          fetch(csvMetaUrl, { cache: "no-store" }).catch(() => null),
+        ]);
+        if (!resItems.ok) throw new Error("HTTP " + resItems.status);
+        const text = await resItems.text();
         if (text.trim().startsWith("<!DOCTYPE") || text.includes("accounts.google.com")) {
-          throw new Error("Sheet masih privat");
+          throw new Error("PRIVATE_SHEET");
         }
         const rows = parseCSV(text);
         const imported = [];
-        for (let i = 4; i < rows.length; i++) {
+        // Auto-detect header row containing "Destinasi" or fallback to row index 4
+        let startRow = 4;
+        for (let i = 0; i < Math.min(8, rows.length); i++) {
+          if ((rows[i][1] || "").toLowerCase().includes("destinasi")) { startRow = i + 1; break; }
+        }
+        for (let i = startRow; i < rows.length; i++) {
           const r = rows[i];
           if (!r || r.length < 7) continue;
+          const col0 = (r[0] || "").toUpperCase();
+          if (col0.includes("TOTAL")) break;
           const dest = (r[1] || "").trim();
           const item = (r[3] || "").trim();
           if (!dest && !item) continue;
-          if ((r[0] || "").toUpperCase().includes("TOTAL")) break;
           imported.push({
             dest: dest || "Transportasi & Umum",
-            cat: (r[2] || "Lainnya").trim(),
+            cat: (r[2] || "Lainnya").trim() || "Lainnya",
             item: item || "Item",
-            qty: Number(String(r[4] || "1").replace(/[^0-9.]/g, "")) || 1,
-            unit: (r[5] || "paket").trim(),
+            qty: parsePercentOrInt(r[4], 1),
+            unit: (r[5] || "paket").trim() || "paket",
             price: parseRpNumber(r[6]),
             status: (r[8] || "Rencana").trim() || "Rencana",
             note: (r[9] || "").trim(),
           });
         }
-        if (!imported.length) throw new Error("Tidak ada baris ditemukan");
+        if (!imported.length) throw new Error("EMPTY_SHEET");
+
+        // Also sync Jumlah Peserta (B5) & Dana Cadangan % (B6) from Rekap_Biaya if readable
+        if (resMeta && resMeta.ok) {
+          const metaTxt = await resMeta.text();
+          if (!metaTxt.trim().startsWith("<!DOCTYPE")) {
+            const mRows = parseCSV(metaTxt);
+            if (mRows[0] && mRows[0][1]) {
+              const paxVal = Math.max(1, Math.round(parsePercentOrInt(mRows[0][1], budgetState.pax)));
+              budgetState.pax = paxVal;
+              document.getElementById("inp-pax").value = paxVal;
+            }
+            if (mRows[1] && mRows[1][1]) {
+              const bufVal = Math.max(0, parsePercentOrInt(mRows[1][1], budgetState.bufferPct));
+              budgetState.bufferPct = bufVal;
+              document.getElementById("inp-buffer").value = bufVal;
+            }
+          }
+        }
+
         budgetState.items = imported;
         saveBudgetState();
-        renderBudgetModal();
         updateSideBudgetKPI();
-        showToast(`Berhasil sinkron ${imported.length} item dari Google Sheet!`);
+        if (document.getElementById("budget-modal").classList.contains("open")) renderBudgetModal();
+        else if (activeTab === "route") buildList();
+
+        const nowStr = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+        setSyncStatus("ok", `✓ Tersinkron · ${nowStr}`);
+        if (!silent) showToast(`Berhasil tarik ${imported.length} item terbaru dari Google Sheet!`);
+        return true;
       } catch (err) {
-        showToast("Pastikan akses Google Sheet disetel: Siapa saja yang memiliki tautan (Pelihat).");
+        setSyncStatus("idle", "Mode lokal (Sheet belum publik)");
+        if (!silent) {
+          showToast("Gagal menarik: pastikan Google Sheet disetel 'Siapa saja yang memiliki tautan (Pelihat)'.");
+        }
+        return false;
       }
     }
 
@@ -1777,8 +1871,13 @@
     });
     document.getElementById("btn-export-csv").addEventListener("click", exportBudgetCSV);
     document.getElementById("btn-copy-tsv").addEventListener("click", copyTSVForSheets);
-    document.getElementById("btn-pull-gsheet").addEventListener("click", pullFromGoogleSheet);
+    document.getElementById("btn-pull-gsheet").addEventListener("click", () => pullFromGoogleSheet({ silent: false }));
     document.getElementById("btn-push-gsheet").addEventListener("click", pushToGoogleSheet);
+    document.getElementById("chk-auto-pull").addEventListener("change", (e) => {
+      budgetState.autoPull = e.target.checked;
+      saveBudgetState();
+      showToast(budgetState.autoPull ? "Mode auto-tarik diaktifkan." : "Mode auto-tarik dimatikan (pakai data lokal).");
+    });
     document.getElementById("btn-toggle-script").addEventListener("click", () => document.getElementById("script-drawer").classList.toggle("open"));
     document.getElementById("btn-copy-script").addEventListener("click", async () => {
       try { await navigator.clipboard.writeText(APPS_SCRIPT_CODE); showToast("Kode Apps Script disalin!"); } catch {}
@@ -1798,6 +1897,9 @@
     buildList();
     selectCheckpoint(1, false);
     updateSideBudgetKPI();
+    if (budgetState.autoPull !== false) {
+      pullFromGoogleSheet({ silent: true });
+    }
   </script>
 </body>
 </html>
