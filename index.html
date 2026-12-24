@@ -1639,8 +1639,8 @@
       if (!silent) showToast("Menarik data terbaru dari Google Sheet...");
 
       const bust = Date.now();
-      const csvItemsUrl = `https://docs.google.com/spreadsheets/d/${sid}/gviz/tq?tqx=out:csv&sheet=Rincian_Biaya&_t=${bust}`;
-      const csvMetaUrl = `https://docs.google.com/spreadsheets/d/${sid}/gviz/tq?tqx=out:csv&sheet=Rekap_Biaya&range=A5:B6&_t=${bust}`;
+      const csvItemsUrl = `https://docs.google.com/spreadsheets/d/${sid}/gviz/tq?tqx=out:csv&sheet=Rincian_Biaya&range=A5:J100&headers=0&_t=${bust}`;
+      const csvMetaUrl = `https://docs.google.com/spreadsheets/d/${sid}/gviz/tq?tqx=out:csv&sheet=Rekap_Biaya&range=A5:B6&headers=0&_t=${bust}`;
 
       try {
         const [resItems, resMeta] = await Promise.all([
@@ -1654,12 +1654,7 @@
         }
         const rows = parseCSV(text);
         const imported = [];
-        // Auto-detect header row containing "Destinasi" or fallback to row index 4
-        let startRow = 4;
-        for (let i = 0; i < Math.min(8, rows.length); i++) {
-          if ((rows[i][1] || "").toLowerCase().includes("destinasi")) { startRow = i + 1; break; }
-        }
-        for (let i = startRow; i < rows.length; i++) {
+        for (let i = 0; i < rows.length; i++) {
           const r = rows[i];
           if (!r || r.length < 7) continue;
           const col0 = (r[0] || "").toUpperCase();
@@ -1667,6 +1662,7 @@
           const dest = (r[1] || "").trim();
           const item = (r[3] || "").trim();
           if (!dest && !item) continue;
+          if (dest.toLowerCase().includes("destinasi") && item.toLowerCase().includes("pengeluaran")) continue;
           imported.push({
             dest: dest || "Transportasi & Umum",
             cat: (r[2] || "Lainnya").trim() || "Lainnya",
