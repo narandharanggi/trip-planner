@@ -411,6 +411,19 @@
     }
     table.b-table td { padding: 6px 7px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
     table.b-table tr:last-child td { border-bottom: 0; }
+    table.b-table tr.is-dragging { opacity: 0.42; background: var(--surface-active); }
+    table.b-table tr.drop-before td { box-shadow: inset 0 2.5px 0 0 var(--primary); }
+    table.b-table tr.drop-after td { box-shadow: inset 0 -2.5px 0 0 var(--primary); }
+    .drag-cell { display: inline-flex; align-items: center; gap: 5px; justify-content: center; }
+    .drag-handle {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 18px; height: 22px; border-radius: 4px;
+      color: var(--text-subtle); font-size: 13px; letter-spacing: -2px;
+      cursor: grab; user-select: none; touch-action: none;
+      transition: background 0.12s, color 0.12s;
+    }
+    .drag-handle:hover { background: var(--surface-hover); color: var(--primary); }
+    .drag-handle:active { cursor: grabbing; color: var(--primary); }
     table.b-table tfoot td {
       background: var(--surface-soft); font-weight: 800; padding: 9px 8px; border-top: 2px solid var(--border);
     }
@@ -608,7 +621,7 @@
             <h2 id="budget-modal-title">Daftar &amp; Rekap Biaya Wisata Banyuwangi – Baluran</h2>
             <span id="modal-sync-pill" class="sync-pill">Auto-tarik aktif</span>
           </div>
-          <p>Data ditarik otomatis dari Google Sheet saat halaman dibuka, dan tetap bisa diedit mandiri kapan saja.</p>
+          <p>Data ditarik otomatis dari Google Sheet saat halaman dibuka. Seret ikon <strong>⋮⋮</strong> di kiri baris untuk mengubah urutan.</p>
         </div>
         <div class="toolbar">
           <a id="link-gsheet-top" href="https://docs.google.com/spreadsheets/d/19ilMqVis3g2RC8r6aXtHOBHGd6NlSqElXoKzUHnfKeU/edit" target="_blank" rel="noopener noreferrer" class="btn btn-green">Buka Google Sheet ↗</a>
@@ -679,7 +692,7 @@
           <table class="b-table">
             <thead>
               <tr>
-                <th style="width:36px">No</th>
+                <th style="width:54px;text-align:center" title="Seret ikon ⋮⋮ untuk mengubah urutan baris">No</th>
                 <th style="width:205px">Destinasi / Checkpoint</th>
                 <th style="width:140px">Kategori</th>
                 <th>Item Pengeluaran</th>
@@ -1440,18 +1453,31 @@
       const tbody = document.getElementById("budget-tbody");
       tbody.innerHTML = "";
       let visibleTotal = 0;
+      let dragFromIdx = null;
+      let touchHoverIdx = null;
+      let touchAfter = false;
+
+      function clearDropMarkers() {
+        tbody.querySelectorAll("tr").forEach(r => r.classList.remove("is-dragging", "drop-before", "drop-after"));
+      }
 
       budgetState.items.forEach((it, idx) => {
         if (filterDest !== "ALL" && it.dest !== filterDest) return;
         const sub = (Number(it.qty) || 0) * (Number(it.price) || 0);
         visibleTotal += sub;
         const tr = document.createElement("tr");
+        tr.dataset.idx = String(idx);
         const destOpts = MAP_DATA.budgetConfig.destinations.map(d => `<option value="${d}" ${d === it.dest ? "selected" : ""}>${d}</option>`).join("");
         const catOpts = MAP_DATA.budgetConfig.categories.map(c => `<option value="${c}" ${c === it.cat ? "selected" : ""}>${c}</option>`).join("");
         const stOpts = MAP_DATA.budgetConfig.statuses.map(s => `<option value="${s}" ${s === it.status ? "selected" : ""}>${s}</option>`).join("");
 
         tr.innerHTML = `
-          <td style="color:var(--text-muted);text-align:center">${idx + 1}</td>
+          <td style="color:var(--text-muted);text-align:center">
+            <span class="drag-cell">
+              <span class="drag-handle" title="Seret untuk ubah urutan baris" aria-label="Seret untuk ubah urutan">⋮⋮</span>
+              <span>${idx + 1}</span>
+            </span>
+          </td>
           <td><select class="cell-input" data-f="dest">${destOpts}</select></td>
           <td><select class="cell-input" data-f="cat">${catOpts}</select></td>
           <td><input type="text" class="cell-input" data-f="item" value="${escapeHtml(it.item)}" /></td>
@@ -1462,6 +1488,76 @@
           <td><select class="cell-input" data-f="status">${stOpts}</select></td>
           <td><button type="button" class="del-btn" title="Hapus baris">✕</button></td>
         `;
+
+        // Enable HTML5 drag only when grabbing the handle (keeps inputs/selects 100% clean)
+        const handle = tr.querySelector(".drag-handle");
+        handle.addEventListener("mousedown", () => { tr.draggable = true; });
+        handle.addEventListener("mouseup", () => { tr.draggable = false; });
+
+        tr.addEventListener("dragstart", (e) => {
+          dragFromIdx = idx;
+          tr.classList.add("is-dragging");
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain", String(idx));
+        });
+        tr.addEventListener("dragend", () => {
+          tr.draggable = false;
+          dragFromIdx = null;
+          clearDropMarkers();
+        });
+        tr.addEventListener("dragover", (e) => {
+          if (dragFromIdx === null || dragFromIdx === idx) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          const rect = tr.getBoundingClientRect();
+          const after = (e.clientY - rect.top) > rect.height / 2;
+          tbody.querySelectorAll("tr").forEach(r => r.classList.remove("drop-before", "drop-after"));
+          tr.classList.add(after ? "drop-after" : "drop-before");
+        });
+        tr.addEventListener("drop", (e) => {
+          e.preventDefault();
+          if (dragFromIdx === null || dragFromIdx === idx) { clearDropMarkers(); return; }
+          const rect = tr.getBoundingClientRect();
+          const after = (e.clientY - rect.top) > rect.height / 2;
+          const from = dragFromIdx;
+          dragFromIdx = null;
+          clearDropMarkers();
+          reorderBudgetRow(from, idx, after);
+        });
+
+        // Mobile touch drag-and-drop on handle
+        handle.addEventListener("touchstart", (e) => {
+          e.preventDefault();
+          dragFromIdx = idx;
+          touchHoverIdx = null;
+          tr.classList.add("is-dragging");
+        }, { passive: false });
+        handle.addEventListener("touchmove", (e) => {
+          if (dragFromIdx === null) return;
+          e.preventDefault();
+          const t = e.touches[0];
+          const hit = document.elementFromPoint(t.clientX, t.clientY)?.closest("#budget-tbody tr");
+          tbody.querySelectorAll("tr").forEach(r => r.classList.remove("drop-before", "drop-after"));
+          if (hit && hit.dataset.idx !== undefined) {
+            const hIdx = Number(hit.dataset.idx);
+            if (hIdx !== dragFromIdx) {
+              const rect = hit.getBoundingClientRect();
+              touchAfter = (t.clientY - rect.top) > rect.height / 2;
+              touchHoverIdx = hIdx;
+              hit.classList.add(touchAfter ? "drop-after" : "drop-before");
+              return;
+            }
+          }
+          touchHoverIdx = null;
+        }, { passive: false });
+        handle.addEventListener("touchend", () => {
+          const from = dragFromIdx, target = touchHoverIdx, after = touchAfter;
+          dragFromIdx = null; touchHoverIdx = null;
+          clearDropMarkers();
+          if (from !== null && target !== null && from !== target) {
+            reorderBudgetRow(from, target, after);
+          }
+        });
 
         tr.querySelectorAll("[data-f]").forEach(inp => {
           const ev = inp.tagName === "SELECT" ? "change" : "input";
@@ -1484,6 +1580,19 @@
 
       document.getElementById("tfoot-total").textContent = fmtRp(visibleTotal);
       renderRecapBars(tot);
+    }
+
+    function reorderBudgetRow(fromIdx, targetIdx, insertAfter) {
+      if (fromIdx === targetIdx) return;
+      let rawDest = insertAfter ? targetIdx + 1 : targetIdx;
+      if (rawDest > fromIdx) rawDest -= 1;
+      if (rawDest === fromIdx) return;
+      const [moved] = budgetState.items.splice(fromIdx, 1);
+      budgetState.items.splice(rawDest, 0, moved);
+      saveBudgetState();
+      renderBudgetModal();
+      updateSideBudgetKPI();
+      showToast("Urutan baris biaya diperbarui!");
     }
 
     function updateLiveBudgetNumbersOnly() {
